@@ -123,6 +123,29 @@ task('deploy', [
 ]);
 ```
 
+### Hardlinked `rsync:warmup` and `rsync` flags
+
+Importing `common.php` after `contrib/rsync.php` speeds up both `rsync:warmup`
+and `rsync`:
+
+- **`rsync:warmup`** hardlinks unchanged files from the live release into the
+  new release with `rsync -rlpt --link-dest="$source"` instead of copying
+  250–400 MB byte-for-byte. If hardlinking fails (e.g. cross-device or
+  unsupported filesystem), it warns and falls back to a plain copy.
+- **`rsync`** automatically adds `--checksum` and `--compress`, and strips `-v`
+  unless `-vvv` (debug) is passed. Because `build:setup` clones a fresh tree
+  with new mtimes, `--checksum` is what lets `rsync` skip unchanged files and
+  keep the hardlinks intact instead of rewriting every file in the release.
+
+All four defaults can be overridden per site or host:
+
+```php
+set('rsync_warmup_hardlink', false); // disable hardlinks (e.g. if using readonly.php)
+set('rsync_checksum', false);        // compare by size + mtime instead of checksum
+set('rsync_compress', false);        // disable --compress
+set('rsync_verbose', true);          // keep -v / --verbose in rsync output
+```
+
 ### Purging page caches on deploy
 
 `purge.php` purges the page and edge caches as the `purge` setting says:

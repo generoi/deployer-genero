@@ -35,12 +35,13 @@ task('cache:wp:acorn', function () {
 
 desc('Generate Acorn Caches in the release before symlinking');
 task('cache:wp:acorn:release', function () {
-    $command = 'cd {{release_path}}/web && {{bin/wp}} acorn optimize';
+    $wp = '{{bin/wp}} --path={{release_path}}/web/wp';
+    $command = "cd {{release_path}}/web && $wp acorn optimize";
 
-    if (test('cd {{release_path}}/web && {{bin/wp}} core is-installed --network')) {
+    if (test("cd {{release_path}}/web && $wp core is-installed --network")) {
         // On multisite, config:cache bakes site 1's theme config into the
         // cached config file, so clear it immediately for subsites.
-        $command .= ' && {{bin/wp}} acorn config:clear';
+        $command .= " && $wp acorn config:clear";
     }
 
     run($command);

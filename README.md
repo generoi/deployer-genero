@@ -176,16 +176,13 @@ before('deploy:symlink', 'cache:wp:acorn:release');
 `cache:clear:opcache` in `cachetool.php` resets PHP-FPM's OPcache on a
 best-effort basis (warning loudly on failure rather than aborting a deploy).
 
-- **Default (e.g. Kinsta):** writes an ephemeral `0600` mu-plugin to
-  `{{deploy_path}}/current/web/app/mu-plugins/_deployer-opcache-reset.php`,
-  calls `POST /wp-json/gds/v1/opcache-reset` over loopback HTTPS (`--resolve
-  <host>:443:127.0.0.1`) with a one-time 256-bit token, and always removes the
-  drop-in in `finally`. This works on Kinsta PHP 8.5 where the FPM socket is
-  `0600 www-data:www-data`. Set `opcache_reset_curl_args` if the loopback
-  request needs extra `curl` flags (such as Basic Auth on staging).
-- **Explicit cachetool hosts:** when a host sets `cachetool_args`,
-  `cachetool_options` or `cachetool` (for example multi-pool VPSes),
-  `cache:clear:opcache` invokes `cachetool:clear:opcache` instead.
+- **Default (e.g. Kinsta):** `cachetool_args` uses CacheTool's
+  `SymfonyHttpClient` web adapter against local nginx (`https://127.0.0.1` with
+  `--web-host` from the host's `url` and `--web-path={{deploy_path}}/current/web`),
+  so the reset runs inside PHP-FPM without needing access to the FPM socket
+  (which Kinsta PHP 8.5 restricts to `0600 www-data:www-data`).
+- **Explicit cachetool hosts:** when a host sets `cachetool_args` (for example
+  multi-pool VPSes using TCP FPM sockets), that value overrides the default.
 
 ### Database updates on deploy
 

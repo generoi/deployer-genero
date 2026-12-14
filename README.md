@@ -123,6 +123,37 @@ task('deploy', [
 ]);
 ```
 
+### Cached frontend builds in CI
+
+`build.php` provides a shared `build:theme` task and two helpers for reusing
+compiled frontend asset directories (e.g. `web/app/themes/gds/build`) restored
+by CI (`generoi/github-actions`) under an exact input hash:
+
+- On a cache hit (`DEPLOYER_THEME_BUILD_CACHE_HIT=1`), `restoreCachedThemeBuild()`
+  verifies every path in `DEPLOYER_THEME_BUILD_PATHS` (or `build_theme_paths`)
+  exists and is non-empty in `{{build_repository}}`, copies them into
+  `{{build_path}}`, and skips `pnpm install` + webpack/Vite/Bud. If any path is
+  missing or empty, it warns and falls back to a full build.
+- On a cache miss (`DEPLOYER_THEME_BUILD_EXPORT=1`), `after('build:theme', 'build:theme:export')`
+  copies the freshly built directories back from `{{build_path}}` into
+  `{{build_repository}}` so `actions/cache` saves them when the deploy succeeds.
+
+Sites whose `build:theme` just runs `composer build` can drop their local
+`task('build:theme', ...)` override and rely on `build.php` directly. Sites with
+extra steps inside `build:theme` (such as a theme-level `composer install`) can
+call `restoreCachedThemeBuild()` after those steps:
+
+```php
+task('build:theme', function () {
+    runLocally('cd {{build_path}}/{{theme_dir}} && composer {{composer_action}} {{composer_options}}');
+    if (restoreCachedThemeBuild()) {
+        return;
+    }
+    runLocally('cd {{build_path}} && composer build', timeout: 1000);
+    runLocally('ls {{build_path}}/{{theme_dir}}/build');
+});
+```
+
 ### Purging page caches on deploy
 
 `purge.php` purges the page and edge caches as the `purge` setting says:

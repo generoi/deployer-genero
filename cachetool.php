@@ -10,9 +10,12 @@ namespace Deployer;
  *     import('contrib/cachetool.php');
  *     import('vendor/generoi/deployer-genero/cachetool.php');
  *
- * On Kinsta the FPM socket is found automatically (see `cachetool_args` below).
- * Elsewhere each site sets its own `cachetool_args` with the FPM address, since
- * that is genuinely per-host, e.g.
+ * By default (e.g. Kinsta), `cachetool_args` uses CacheTool's SymfonyHttpClient
+ * web adapter over local nginx (`https://127.0.0.1` with the host's `url` as
+ * `--web-host`), so OPcache is reset inside PHP-FPM without needing access to
+ * the FPM socket (which Kinsta PHP 8.5 restricts to `0600 www-data:www-data`).
+ * Elsewhere (e.g. multi-pool VPSes), each site sets its own `cachetool_args`
+ * with the FPM address, since that is genuinely per-host, e.g.
  *
  *     ->set('cachetool_args', '--fcgi=127.0.0.1:11008 --tmp-dir={{deploy_path}}')
  *
@@ -46,20 +49,25 @@ set('bin/cachetool', function () {
 });
 
 /**
- * Kinsta: find the site's FPM socket at run time. Its name carries the PHP
- * version (`/var/run/php8.5-fpm-<site>.sock`) and Kinsta updates PHP
- * automatically, so a hardcoded path silently stops matching. Each Kinsta
- * container has only its own site's socket. Sites that set `cachetool_args`
- * themselves override this.
+ * Default (Kinsta): reset OPcache via CacheTool's SymfonyHttpClient web adapter
+ * against local nginx on 127.0.0.1, passing the site's host header. Kinsta's
+ * PHP 8.5 FPM socket (`/var/run/php8.5-fpm-<site>.sock`) is `0600
+ * www-data:www-data`, so `--fcgi` fails with Permission denied as the SSH
+ * deploy user. Sites that set `cachetool_args` themselves (e.g. multi-pool
+ * VPSes using TCP FPM) override this.
  */
 set('cachetool_args', function () {
-    $sockets = array_filter(explode("\n", run('ls -1 /var/run/php*-fpm-*.sock 2>/dev/null || true')));
+    $host = parse_url((string) get('url'), PHP_URL_HOST);
 
-    if (count($sockets) !== 1) {
-        throw new \RuntimeException(sprintf('cachetool: expected one PHP-FPM socket in /var/run, found %d; set cachetool_args for this host', count($sockets)));
+    if (! is_string($host) || $host === '') {
+        throw new \RuntimeException('cachetool: host `url` is not set; set `url` or `cachetool_args` for this host');
     }
 
-    return '--fcgi='.trim(reset($sockets)).' --tmp-dir={{deploy_path}}';
+    return sprintf(
+        '--web=SymfonyHttpClient --web-path=%s --web-url=https://127.0.0.1 --web-host=%s --web-allow-insecure',
+        escapeshellarg(parse('{{deploy_path}}/current/web')),
+        escapeshellarg($host),
+    );
 });
 
 /**
@@ -70,7 +78,7 @@ set('cachetool_args', function () {
  * ~4.5 releases with 40 bytes free and a 36% hit rate, and boot alone used
  * ~230 MB of the 256 MB limit.
  *
- * Best-effort, so a missing socket can't fail a deploy, but warned loudly.
+ * Best-effort, so a hiccup can't fail a deploy, but warned loudly.
  */
 desc('Reset FPM OPcache, without failing the deploy');
 task('cache:clear:opcache', function () {

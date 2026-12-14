@@ -33,6 +33,19 @@ task('cache:wp:acorn', function () {
     run('cd {{deploy_path}}/current/web && {{bin/wp}} acorn optimize');
 });
 
+desc('Generate Acorn Caches in the release before symlinking');
+task('cache:wp:acorn:release', function () {
+    $command = 'cd {{release_path}}/web && {{bin/wp}} acorn optimize';
+
+    if (test('cd {{release_path}}/web && {{bin/wp}} core is-installed --network')) {
+        // On multisite, config:cache bakes site 1's theme config into the
+        // cached config file, so clear it immediately for subsites.
+        $command .= ' && {{bin/wp}} acorn config:clear';
+    }
+
+    run($command);
+});
+
 desc('Clear Kinsta Caches');
 task('cache:clear:kinsta', function () {
     // Kinsta's page and Edge cache, never the CDN: the request and answer

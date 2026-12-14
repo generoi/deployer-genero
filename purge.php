@@ -50,6 +50,7 @@ set('assets_dirs', ['{{theme_dir}}/build']);
 set('purge_files', ['composer.lock']);
 set('assets_changed', true);
 set('purge_hard', false);
+set('objectcache_flush_groups', []);
 
 function purgeMode(): string
 {
@@ -103,11 +104,36 @@ task('cache:check_assets', function () {
     set('assets_changed', $assetsChanged || $filesChanged);
 });
 
+/**
+ * Build the PHP code passed to `wp eval` by `cache:clear:wp:objectcache:only`.
+ *
+ * When `$groups` is empty, flushes the full object cache. Otherwise flushes
+ * each listed group via `wp_cache_flush_group()`, falling back to a full
+ * `wp_cache_flush()` if the drop-in does not support group flushes or any
+ * group flush returns `false`.
+ */
+function objectCacheFlushCode(array $groups): string
+{
+    $groups = array_values(array_filter(array_map('strval', $groups), fn (string $group) => $group !== ''));
+
+    if ($groups === []) {
+        return 'wp_cache_flush();';
+    }
+
+    $exported = implode(', ', array_map(fn (string $group) => var_export($group, true), $groups));
+
+    return sprintf(
+        'if (! function_exists("wp_cache_supports") || ! wp_cache_supports("flush_group")) { wp_cache_flush(); } else { foreach ([%s] as $group) { if (wp_cache_flush_group($group) === false) { wp_cache_flush(); break; } } }',
+        $exported,
+    );
+}
+
 desc('Flush the object cache, without purging the page cache');
 task('cache:clear:wp:objectcache:only', function () {
     // Not `wp cache flush`: kinsta-mu-plugins hooks that command and purges the
     // whole Kinsta page cache after it.
-    run('cd {{deploy_path}}/current/web && {{bin/wp}} eval "wp_cache_flush();"');
+    $code = objectCacheFlushCode((array) get('objectcache_flush_groups', []));
+    run('cd {{deploy_path}}/current/web && {{bin/wp}} eval '.escapeshellarg($code));
 });
 
 desc('Flush sage-cachetags (Cloudflare, Fastly, …)');

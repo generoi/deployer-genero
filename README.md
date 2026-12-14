@@ -144,6 +144,49 @@ Across many sites, run it in each checkout; a site without `purge.php` has no
 dependency rollout that changes markup (a form plugin's hidden fields, say),
 purge `hard`: a soft purge can serve the old page once more per URL.
 
+To avoid flushing the entire object cache on high-traffic sites, set
+`objectcache_flush_groups` to the specific cache groups `cache:clear:wp:objectcache:only`
+should flush instead of calling `wp_cache_flush()`:
+
+```php
+set('objectcache_flush_groups', ['woocommerce']);
+```
+
+Each group is flushed with `wp_cache_flush_group()`. If the object cache
+drop-in does not support `flush_group` or any group flush returns `false`, it
+falls back to `wp_cache_flush()`.
+
+### Pre-symlink Acorn caches
+
+`cache:wp:acorn:release` in `wordpress.php` runs `wp acorn optimize` inside
+`{{release_path}}/web` before `deploy:symlink` swaps the live symlink, so the
+new release already has warm Acorn caches when it starts serving traffic. On a
+multisite network (`wp core is-installed --network`), it immediately runs
+`wp acorn config:clear` so subsites never inherit site 1's cached theme config.
+
+It is not hooked automatically because not every site uses Acorn; opt in from
+`deploy.php`:
+
+```php
+before('deploy:symlink', 'cache:wp:acorn:release');
+```
+
+### Resetting PHP-FPM OPcache
+
+`cache:clear:opcache` in `cachetool.php` resets PHP-FPM's OPcache on a
+best-effort basis (warning loudly on failure rather than aborting a deploy).
+
+- **Default (e.g. Kinsta):** writes an ephemeral `0600` mu-plugin to
+  `{{deploy_path}}/current/web/app/mu-plugins/_deployer-opcache-reset.php`,
+  calls `POST /wp-json/gds/v1/opcache-reset` over loopback HTTPS (`--resolve
+  <host>:443:127.0.0.1`) with a one-time 256-bit token, and always removes the
+  drop-in in `finally`. This works on Kinsta PHP 8.5 where the FPM socket is
+  `0600 www-data:www-data`. Set `opcache_reset_curl_args` if the loopback
+  request needs extra `curl` flags (such as Basic Auth on staging).
+- **Explicit cachetool hosts:** when a host sets `cachetool_args`,
+  `cachetool_options` or `cachetool` (for example multi-pool VPSes),
+  `cache:clear:opcache` invokes `cachetool:clear:opcache` instead.
+
 ### Database updates on deploy
 
 `wp:update` in `wordpress.php` runs the WP-CLI commands in `wp_update_commands`,
@@ -188,9 +231,12 @@ add('wp_update_commands', ['wc update']);
 
  cache
   cache:clear                 Clear caches
+  cache:clear:opcache         Reset FPM OPcache, without failing the deploy
   cache:clear:wp:objectcache  Clear WP Object Cache
   cache:clear:wp:timber       Clear timber cache
   cache:clear:wp:wpsc         Clear WP Super Cache cache
+  cache:wp:acorn              Generate Acorn Caches
+  cache:wp:acorn:release      Generate Acorn Caches in the release before symlinking
 
  cleanup
   cleanup:dropin              Clean directories which are emptied by dropin installer
